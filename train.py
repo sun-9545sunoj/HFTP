@@ -21,7 +21,9 @@ from src.data.targets import assign_directional_labels, compute_mid_price, compu
 from src.features.microstructure import extract_all_microstructure_features
 from src.data.augmentation import get_training_augmentation   # LOB-specific augmentation
 from src.models.lightning_module import DeepLOBModule
+from src.models.pretrain import load_pretrained_encoder
 from pytorch_lightning import seed_everything
+import torch
 
 
 def generate_synthetic_training_data(n_ticks: int = 1000, num_levels: int = 10) -> pl.DataFrame:
@@ -86,7 +88,7 @@ def main():
         "--model_type",
         type=str,
         default="deeplob",
-        choices=["deeplob", "transformer", "translob"],
+        choices=["deeplob", "transformer", "translob", "patch_transformer"],
         help="Model architecture to train",
     )
     parser.add_argument("--epochs", type=int, default=10, help="Number of training epochs.")
@@ -108,7 +110,18 @@ def main():
     parser.add_argument("--seed", type=int, default=None, help="Global random seed (weights, shuffling, dropout).")
     parser.add_argument("--pooling", type=str, default="last", choices=["last", "mean"],
                         help="Sequence pooling for transformer models (last token or mean over time).")
+    parser.add_argument("--patch_len", type=int, default=5, help="Ticks per token for patch_transformer.")
+    parser.add_argument("--init_encoder", type=str, default=None,
+                        help="MaskedLOBPretrainer checkpoint to initialise the patch_transformer encoder from.")
+    parser.add_argument("--freeze_encoder", action="store_true", help="Train only the classifier (linear probe).")
+    parser.add_argument("--label_fraction", type=float, default=1.0,
+                        help="Random fraction of train windows to use (label-efficiency runs; seeded by --seed).")
+    parser.add_argument("--patience", type=int, default=5, help="Early-stopping patience (epochs).")
     args = parser.parse_args()
+    if (args.init_encoder or args.freeze_encoder) and args.model_type != "patch_transformer":
+        parser.error("--init_encoder/--freeze_encoder require --model_type patch_transformer")
+    if args.freeze_encoder and not args.init_encoder:
+        parser.error("--freeze_encoder requires --init_encoder")
     if args.seed is not None:
         seed_everything(args.seed, workers=True)
 
@@ -180,8 +193,14 @@ def main():
             seq_len=args.seq_len,
             batch_size=args.batch_size,
             augmentation=aug_pipeline,
+            train_fraction=args.label_fraction,
+            fraction_seed=args.seed if args.seed is not None else 0,
         )
+        if args.label_fraction < 1.0:
+            print(f"-> Label fraction {args.label_fraction}: {len(train_loader.dataset):,} train windows")
     else:
+        if args.label_fraction < 1.0:
+            raise ValueError("--label_fraction is only supported on the sequential parquet")
         train_loader, val_loader, test_loader, class_weights = create_chronological_dataloaders(
             df_features,
             feature_cols=canonical_cols,
@@ -204,14 +223,30 @@ def main():
         loss_type=args.loss_type,
         class_weights=class_weights,
         pooling=args.pooling,
+        patch_len=args.patch_len,
+        freeze_encoder=args.freeze_encoder,
     )
+
+    run_tag = ""
+    if args.init_encoder:
+        pre_hp = torch.load(args.init_encoder, map_location="cpu", weights_only=False)["hyper_parameters"]
+        if pre_hp.get("feature_cols") and list(pre_hp["feature_cols"]) != list(canonical_cols):
+            raise ValueError("Pretrained encoder was trained on different feature columns.")
+        load_pretrained_encoder(model_module.model, args.init_encoder)
+        print(f"-> Encoder initialised from {args.init_encoder}")
+        run_tag += "-pt"
+    if args.freeze_encoder:
+        print("-> Encoder frozen (linear probe)")
+        run_tag += "-frz"
+    if args.label_fraction < 1.0:
+        run_tag += f"-f{args.label_fraction:g}"
 
     checkpoint_dir = Path(args.checkpoint_dir)
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
-    
+
     checkpoint_callback = ModelCheckpoint(
         dirpath=checkpoint_dir,
-        filename=f"enhanced-{args.dataset_type}-{args.model_type}-k{args.k}-{(args.stocks or 'all').replace(',', '')}{f'-s{args.seed}' if args.seed is not None else ''}-best-{{epoch:02d}}-{{val_f1_macro:.4f}}",
+        filename=f"enhanced-{args.dataset_type}-{args.model_type}-k{args.k}-{(args.stocks or 'all').replace(',', '')}{run_tag}{f'-s{args.seed}' if args.seed is not None else ''}-best-{{epoch:02d}}-{{val_f1_macro:.4f}}",
         monitor="val_f1_macro",
         mode="max",
         save_top_k=1,
@@ -219,7 +254,7 @@ def main():
 
     early_stop_callback = EarlyStopping(
         monitor="val_f1_macro",
-        patience=5,
+        patience=args.patience,
         mode="max",
         verbose=True,
     )

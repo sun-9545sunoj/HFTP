@@ -223,6 +223,73 @@ class SpatialTemporalTransformerLOB(nn.Module):
         return self.classifier(pooled)
 
 
+class PatchTransformerLOB(nn.Module):
+    """
+    Patch-token Transformer for LOB forecasting.
+
+    Groups `patch_len` consecutive ticks into one token (T=100, P=5 -> 20 tokens),
+    so attention runs over short bursts of order flow instead of single noisy
+    ticks. The encoder (patch_embed, pos_embed, encoder, norm) is shared with the
+    masked pretraining model in src/models/pretrain.py.
+    """
+
+    def __init__(
+        self,
+        in_features: int = 60,
+        seq_len: int = 100,
+        patch_len: int = 5,
+        d_model: int = 64,
+        nhead: int = 4,
+        num_layers: int = 2,
+        num_classes: int = 3,
+        dropout: float = 0.1,
+        pooling: str = "last",
+    ) -> None:
+        super().__init__()
+        if seq_len % patch_len:
+            raise ValueError(f"seq_len {seq_len} must be divisible by patch_len {patch_len}")
+        self.patch_len = patch_len
+        self.num_patches = seq_len // patch_len
+        self.pooling = pooling
+
+        self.patch_embed = nn.Linear(patch_len * in_features, d_model)
+        self.pos_embed = nn.Parameter(torch.zeros(1, self.num_patches, d_model))
+        nn.init.trunc_normal_(self.pos_embed, std=0.02)
+
+        encoder_layer = nn.TransformerEncoderLayer(
+            d_model=d_model,
+            nhead=nhead,
+            dim_feedforward=d_model * 4,
+            dropout=dropout,
+            activation="gelu",
+            batch_first=True,
+            norm_first=True,
+        )
+        self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_layers, enable_nested_tensor=False)
+        self.norm = nn.LayerNorm(d_model)
+
+        self.classifier = nn.Sequential(
+            nn.Dropout(dropout),
+            nn.Linear(d_model, num_classes),
+        )
+
+    def patchify(self, x: torch.Tensor) -> torch.Tensor:
+        """(B, T, F) or (B, 1, T, F) -> (B, N, patch_len * F)."""
+        if x.dim() == 4:
+            x = x.squeeze(1)
+        b, t, f = x.shape
+        return x.reshape(b, t // self.patch_len, self.patch_len * f)
+
+    def encode(self, tokens: torch.Tensor) -> torch.Tensor:
+        """Embedded patch tokens (B, N, d_model) -> contextual tokens (B, N, d_model)."""
+        return self.norm(self.encoder(tokens + self.pos_embed[:, : tokens.size(1), :]))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        out = self.encode(self.patch_embed(self.patchify(x)))
+        pooled = out[:, -1, :] if self.pooling == "last" else out.mean(dim=1)
+        return self.classifier(pooled)
+
+
 class PositionalEncoding(nn.Module):
     """Sinusoidal positional encoding for Transformer architectures."""
 

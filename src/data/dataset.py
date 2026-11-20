@@ -202,6 +202,7 @@ class LOBWindowDataset(Dataset):
         self.end_indices = torch.as_tensor(end_indices, dtype=torch.long)
         self.seq_len = seq_len
         self.augmentation = augmentation
+        self._offsets = torch.arange(-seq_len + 1, 1)
 
     def __len__(self) -> int:
         return len(self.end_indices)
@@ -212,6 +213,14 @@ class LOBWindowDataset(Dataset):
         if self.augmentation is not None:
             x_seq = self.augmentation(x_seq)
         return x_seq, self.labels[end]
+
+    def __getitems__(self, idxs: List[int]) -> List[Tuple[torch.Tensor, torch.Tensor]]:
+        """Batched fetch used by DataLoader: one gather instead of per-sample slicing."""
+        if self.augmentation is not None:
+            return [self[i] for i in idxs]
+        ends = self.end_indices[torch.as_tensor(idxs, dtype=torch.long)]
+        windows = self.features[ends[:, None] + self._offsets]
+        return list(zip(windows, self.labels[ends]))
 
 
 def segment_end_indices(df: pl.DataFrame, seq_len: int) -> dict:
@@ -242,15 +251,24 @@ def create_segmented_dataloaders(
     num_workers: int = 0,
     num_classes: int = 3,
     augmentation=None,
+    train_fraction: float = 1.0,
+    fraction_seed: int = 0,
 ) -> Tuple[DataLoader, DataLoader, DataLoader, torch.Tensor]:
     """
     Leak-free DataLoaders for the sequential LOBSTER parquet (with `stock` and
     `split` columns). Windows never cross stock/split boundaries; there is no
     row shuffling or undersampling. Class weights come from train window labels.
+
+    `train_fraction` < 1 keeps a random subset of train windows (seeded by
+    `fraction_seed`) for label-efficiency experiments; val/test are untouched.
     """
     features = torch.tensor(df.select(feature_cols).to_numpy(), dtype=torch.float32)
     labels = torch.tensor(map_labels_to_indices(df[label_col].to_numpy()), dtype=torch.long)
     ends = segment_end_indices(df, seq_len)
+    if train_fraction < 1.0:
+        rng = np.random.default_rng(fraction_seed)
+        n_keep = max(1, int(round(train_fraction * len(ends["train"]))))
+        ends["train"] = np.sort(rng.choice(ends["train"], size=n_keep, replace=False))
 
     train_ds = LOBWindowDataset(features, labels, ends["train"], seq_len, augmentation)
     val_ds = LOBWindowDataset(features, labels, ends["val"], seq_len)

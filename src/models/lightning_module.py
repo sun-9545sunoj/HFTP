@@ -11,7 +11,7 @@ from torch.optim import AdamW
 from torch.optim.lr_scheduler import CosineAnnealingLR, ReduceLROnPlateau
 import torchmetrics
 
-from src.models.deeplob import DeepLOB, SpatialTemporalTransformerLOB, TransLOB
+from src.models.deeplob import DeepLOB, PatchTransformerLOB, SpatialTemporalTransformerLOB, TransLOB
 from src.models.loss import ClassWeightedCrossEntropy, FocalLoss
 
 
@@ -35,6 +35,8 @@ class DeepLOBModule(pl.LightningModule):
         focal_gamma: float = 2.0,
         scheduler_type: str = "cosine",
         pooling: str = "mean",
+        patch_len: int = 5,
+        freeze_encoder: bool = False,
     ) -> None:
         super().__init__()
         self.save_hyperparameters()
@@ -61,8 +63,24 @@ class DeepLOBModule(pl.LightningModule):
                 dropout=dropout,
                 pooling=pooling,
             )
+        elif model_type.lower() == "patch_transformer":
+            self.model = PatchTransformerLOB(
+                in_features=in_features,
+                seq_len=seq_len,
+                patch_len=patch_len,
+                num_classes=num_classes,
+                dropout=dropout,
+                pooling=pooling,
+            )
         else:
-            raise ValueError(f"Unknown model_type '{model_type}'. Choose 'deeplob', 'transformer', or 'translob'.")
+            raise ValueError(
+                f"Unknown model_type '{model_type}'. Choose 'deeplob', 'transformer', 'translob' or 'patch_transformer'."
+            )
+
+        if freeze_encoder:
+            # Linear probe: only the classification head trains
+            for name, p in self.model.named_parameters():
+                p.requires_grad = name.startswith("classifier.")
 
         # Loss function setup
         if loss_type == "focal":
@@ -79,6 +97,14 @@ class DeepLOBModule(pl.LightningModule):
         self.val_precision = torchmetrics.Precision(task="multiclass", num_classes=num_classes, average=None)
         self.val_recall = torchmetrics.Recall(task="multiclass", num_classes=num_classes, average=None)
         self.val_conf_mat = torchmetrics.ConfusionMatrix(task="multiclass", num_classes=num_classes)
+
+    def on_train_batch_start(self, batch: Any, batch_idx: int) -> None:
+        if self.hparams.get("freeze_encoder", False):
+            # Frozen encoder runs deterministically (no dropout); head stays in train mode.
+            # Done per batch because Lightning restores per-module training flags after validation.
+            for name, child in self.model.named_children():
+                if name != "classifier":
+                    child.eval()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.model(x)

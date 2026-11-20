@@ -32,6 +32,13 @@ Always use the project venv: `.venv/bin/python`.
 # Full benchmark (train + eval all 3 models)
 nohup ./run_benchmark.sh 20 AAPL,AMZN,GOOG > reports/benchmark.log 2>&1 &
 
+# Masked self-supervised pretraining (train-split features only, no labels) for patch_transformer
+.venv/bin/python -u pretrain.py --stocks AAPL,AMZN,GOOG,MSFT,INTC --epochs 10
+# Fine-tune / linear probe / label efficiency (train.py flags: --init_encoder, --freeze_encoder, --label_fraction, --patience)
+nohup ./run_label_efficiency.sh [PRETRAIN_CKPT] > reports/label_efficiency.log 2>&1 &
+# Aggregate reports/results.jsonl into mean ± std tables
+.venv/bin/python summarize_results.py --filter patch_transformer
+
 # --- Legacy (shuffled, leaky) pipeline: kept only to reproduce old results as an ablation ---
 .venv/bin/python prepare_balanced_lobster.py
 .venv/bin/python evaluate_test_set.py ...   # loads most recently modified .ckpt; applies --min_prob filter before F1
@@ -55,6 +62,9 @@ Key invariants that span files:
 - Models (`src/models/deeplob.py`: DeepLOB, TransLOB, SpatialTemporalTransformerLOB) are wrapped by `DeepLOBModule` in `lightning_module.py` (focal / weighted CE loss from `loss.py`). Checkpoints monitor `val_f1_macro`.
 - `compute_smoothed_returns` uses a sliding-window mean and snaps |r| < 1e-10 to 0. A global-cumsum version produced ~1e-10 rounding noise that quantile labels split into fake UP/DOWN; don't reintroduce it.
 - Transformer models take `pooling` ("last" for new runs; "mean" is the legacy default so old checkpoints load).
+- `PatchTransformerLOB` (`patch_transformer`) and `MaskedLOBPretrainer` (`src/models/pretrain.py`) share the encoder (`patch_embed, pos_embed, encoder, norm`); `load_pretrained_encoder` copies `encoder.*` minus the classifier. Pretraining stores `feature_cols` in hparams and train.py refuses a mismatch.
+- `--freeze_encoder` keeps the encoder in eval mode per batch (`on_train_batch_start`): Lightning restores per-module training flags after validation, and MPS attention can't run dropout without autograd.
+- Plans and process notes for experiments live in `records/` (tracked); generated reports/logs live in `reports/` (gitignored).
 
 ## Known issues (as of Oct 2026, branch `model4-augmentation`)
 
