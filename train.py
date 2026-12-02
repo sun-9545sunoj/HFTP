@@ -117,6 +117,8 @@ def main():
     parser.add_argument("--label_fraction", type=float, default=1.0,
                         help="Random fraction of train windows to use (label-efficiency runs; seeded by --seed).")
     parser.add_argument("--patience", type=int, default=5, help="Early-stopping patience (epochs).")
+    parser.add_argument("--run_tag", type=str, default="",
+                        help="Extra checkpoint-name tag, e.g. -ps1 for runs from pretraining seed 1.")
     args = parser.parse_args()
     if (args.init_encoder or args.freeze_encoder) and args.model_type != "patch_transformer":
         parser.error("--init_encoder/--freeze_encoder require --model_type patch_transformer")
@@ -240,6 +242,7 @@ def main():
         run_tag += "-frz"
     if args.label_fraction < 1.0:
         run_tag += f"-f{args.label_fraction:g}"
+    run_tag += args.run_tag
 
     checkpoint_dir = Path(args.checkpoint_dir)
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
