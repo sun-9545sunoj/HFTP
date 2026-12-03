@@ -119,6 +119,9 @@ def main():
     parser.add_argument("--patience", type=int, default=5, help="Early-stopping patience (epochs).")
     parser.add_argument("--run_tag", type=str, default="",
                         help="Extra checkpoint-name tag, e.g. -ps1 for runs from pretraining seed 1.")
+    parser.add_argument("--leak_protocol", type=str, default="none",
+                        choices=["none", "shuffle_rows", "random_window_split"],
+                        help="Ablation only: deliberately leak between train and val (test stays leak-free).")
     args = parser.parse_args()
     if (args.init_encoder or args.freeze_encoder) and args.model_type != "patch_transformer":
         parser.error("--init_encoder/--freeze_encoder require --model_type patch_transformer")
@@ -197,12 +200,17 @@ def main():
             augmentation=aug_pipeline,
             train_fraction=args.label_fraction,
             fraction_seed=args.seed if args.seed is not None else 0,
+            leak_protocol=args.leak_protocol,
         )
+        if args.leak_protocol != "none":
+            print(f"-> LEAKAGE ABLATION '{args.leak_protocol}': train/val are leaky, test is leak-free")
         if args.label_fraction < 1.0:
             print(f"-> Label fraction {args.label_fraction}: {len(train_loader.dataset):,} train windows")
     else:
         if args.label_fraction < 1.0:
             raise ValueError("--label_fraction is only supported on the sequential parquet")
+        if args.leak_protocol != "none":
+            raise ValueError("--leak_protocol is only supported on the sequential parquet")
         train_loader, val_loader, test_loader, class_weights = create_chronological_dataloaders(
             df_features,
             feature_cols=canonical_cols,
@@ -242,6 +250,10 @@ def main():
         run_tag += "-frz"
     if args.label_fraction < 1.0:
         run_tag += f"-f{args.label_fraction:g}"
+    if args.leak_protocol != "none":
+        run_tag += {"shuffle_rows": "-leakshuf", "random_window_split": "-leakrws"}[args.leak_protocol]
+    if args.model_type in ("transformer", "translob") and args.pooling == "mean":
+        run_tag += "-mean"
     run_tag += args.run_tag
 
     checkpoint_dir = Path(args.checkpoint_dir)

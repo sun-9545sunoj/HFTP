@@ -223,6 +223,9 @@ class LOBWindowDataset(Dataset):
         return list(zip(windows, self.labels[ends]))
 
 
+LEAK_PROTOCOLS = ("none", "shuffle_rows", "random_window_split")
+
+
 def segment_end_indices(df: pl.DataFrame, seq_len: int) -> dict:
     """
     Map each split name to the window end indices valid within its
@@ -253,6 +256,7 @@ def create_segmented_dataloaders(
     augmentation=None,
     train_fraction: float = 1.0,
     fraction_seed: int = 0,
+    leak_protocol: str = "none",
 ) -> Tuple[DataLoader, DataLoader, DataLoader, torch.Tensor]:
     """
     Leak-free DataLoaders for the sequential LOBSTER parquet (with `stock` and
@@ -261,10 +265,37 @@ def create_segmented_dataloaders(
 
     `train_fraction` < 1 keeps a random subset of train windows (seeded by
     `fraction_seed`) for label-efficiency experiments; val/test are untouched.
+
+    `leak_protocol` deliberately re-creates an evaluation leak in train/val for
+    the leakage ablation (records/2026-12-02_leakage_ablation.md); test stays
+    leak-free in every case:
+      - "shuffle_rows": pool and shuffle train+val rows of all stocks, split the
+        shuffled rows train/val at the original ratio, and window over the
+        shuffled order (the legacy prepare_balanced_lobster.py bug).
+      - "random_window_split": build chronological windows, then assign the
+        pooled train+val windows to train/val at random (same ratio).
     """
+    if leak_protocol not in LEAK_PROTOCOLS:
+        raise ValueError(f"leak_protocol must be one of {LEAK_PROTOCOLS}, got {leak_protocol!r}")
     features = torch.tensor(df.select(feature_cols).to_numpy(), dtype=torch.float32)
     labels = torch.tensor(map_labels_to_indices(df[label_col].to_numpy()), dtype=torch.long)
     ends = segment_end_indices(df, seq_len)
+    if leak_protocol != "none":
+        rng = np.random.default_rng(fraction_seed)
+        n_train_windows = len(ends["train"])
+        if leak_protocol == "random_window_split":
+            pooled = rng.permutation(np.concatenate([ends["train"], ends["val"]]))
+            ends["train"], ends["val"] = np.sort(pooled[:n_train_windows]), np.sort(pooled[n_train_windows:])
+        else:  # shuffle_rows: append a shuffled copy of the train+val rows, window over it
+            split_arr = df["split"].to_numpy()
+            tv_rows = np.flatnonzero(split_arr != "test")
+            n_train_rows = int(round(len(tv_rows) * (split_arr == "train").sum() / len(tv_rows)))
+            perm = torch.as_tensor(rng.permutation(tv_rows), dtype=torch.long)
+            base = len(features)
+            features = torch.cat([features, features[perm]])
+            labels = torch.cat([labels, labels[perm]])
+            ends["train"] = np.arange(base + seq_len - 1, base + n_train_rows)
+            ends["val"] = np.arange(base + n_train_rows + seq_len - 1, base + len(perm))
     if train_fraction < 1.0:
         rng = np.random.default_rng(fraction_seed)
         n_keep = max(1, int(round(train_fraction * len(ends["train"]))))

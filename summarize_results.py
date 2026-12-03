@@ -30,6 +30,8 @@ def main():
     parser.add_argument("--filter", default=None, help="Substring the configuration must contain.")
     parser.add_argument("--k", type=int, default=20)
     parser.add_argument("--split", default="test")
+    parser.add_argument("--show_val", action="store_true",
+                        help="Add the best validation macro F1 (parsed from the checkpoint name) and the val-test gap.")
     args = parser.parse_args()
 
     groups = defaultdict(list)
@@ -45,13 +47,20 @@ def main():
 
     stocks = sorted({s for recs in groups.values() for r in recs for s in r.get("per_stock", {})})
     fmt = lambda v: f"{np.mean(v):.3f} ± {np.std(v, ddof=1):.3f}" if len(v) > 1 else f"{v[0]:.3f}"
-    print(f"| Configuration | n | Overall | " + " | ".join(stocks) + " |")
-    print("|---|---|---|" + "---|" * len(stocks))
+    val_hdr = "Val (best) | Gap | " if args.show_val else ""
+    print(f"| Configuration | n | {val_hdr}Overall | " + " | ".join(stocks) + " |")
+    print("|---|---|---|" + "---|" * (len(stocks) + (2 if args.show_val else 0)))
     for key, recs in sorted(groups.items(), key=lambda kv: -np.mean([r["overall"]["f1_macro"] for r in kv[1]])):
         overall = [r["overall"]["f1_macro"] for r in recs]
         per = [fmt([r["per_stock"][s]["f1_macro"] for r in recs if s in r.get("per_stock", {})] or [np.nan])
                for s in stocks]
-        print(f"| {key} | {len(recs)} | {fmt(overall)} | " + " | ".join(per) + " |")
+        val_cols = ""
+        if args.show_val:
+            vals = [float(m.group(1)) for r in recs
+                    if (m := re.search(r"val_f1_macro=([0-9.]+?)\.ckpt", r.get("checkpoint") or ""))]
+            val_cols = (f"{fmt(vals)} | {np.mean(vals) - np.mean(overall):+.3f} | " if len(vals) == len(recs)
+                        else "– | – | ")
+        print(f"| {key} | {len(recs)} | {val_cols}{fmt(overall)} | " + " | ".join(per) + " |")
 
 
 if __name__ == "__main__":
