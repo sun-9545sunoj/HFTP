@@ -7,6 +7,7 @@
 # Usage: nohup ./run_label_efficiency.sh [PRETRAIN_CKPT] > reports/label_efficiency.log 2>&1 &
 # Env overrides: FRACTIONS="1 0.25 0.05 0.01" SEEDS="0 1 2" REGIMES="scratch finetune probe"
 #                PRETRAIN_SEED=0 (seed of the pretraining run; non-zero seeds tag checkpoints -ps<seed>)
+#                RUN_TAG=-pt3 (explicit checkpoint tag, e.g. for a different pretraining set; scratch runs are skipped)
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -19,7 +20,7 @@ FRACTIONS="${FRACTIONS:-1 0.25 0.05 0.01}"
 SEEDS="${SEEDS:-0 1 2}"
 REGIMES="${REGIMES:-scratch finetune probe}"
 PRETRAIN_SEED="${PRETRAIN_SEED:-0}"
-RUN_TAG=""; [ "$PRETRAIN_SEED" != "0" ] && RUN_TAG="-ps$PRETRAIN_SEED"
+RUN_TAG="${RUN_TAG:-}"; [ -z "$RUN_TAG" ] && [ "$PRETRAIN_SEED" != "0" ] && RUN_TAG="-ps$PRETRAIN_SEED"
 
 PRETRAIN_CKPT="${1:-}"
 if [ -z "$PRETRAIN_CKPT" ]; then

@@ -75,6 +75,9 @@ def main():
     parser.add_argument("--split", default="test", choices=["val", "test"])
     parser.add_argument("--seq_len", type=int, default=100)
     parser.add_argument("--batch_size", type=int, default=1024)
+    parser.add_argument("--save_preds", default=None,
+                        help="Directory to write per-window predictions (<checkpoint>.npz) for bootstrap CIs.")
+    parser.add_argument("--no_append", action="store_true", help="Don't append to reports/results.jsonl.")
     args = parser.parse_args()
 
     device = "mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu")
@@ -105,6 +108,15 @@ def main():
         per_stock[s] = classification_metrics(y_true[mask], y_pred[mask])
         print_metrics(s, per_stock[s])
 
+    if args.save_preds:
+        out = Path(args.save_preds) / (Path(args.checkpoint).stem + f"-{args.split}.npz")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(out, y_true=y_true.astype(np.int8), y_pred=y_pred.astype(np.int8),
+                            stock=stock_of.astype(str), end=np.asarray(ends), f1_macro=overall["f1_macro"])
+        print(f"-> predictions saved to {out}")
+
+    if args.no_append:
+        return
     append_result({
         "time": time.strftime("%Y-%m-%d %H:%M:%S"),
         "model": module.hparams.model_type,
