@@ -45,6 +45,7 @@ def comparisons(k: int):
         ("Pretrained vs scratch, 1% labels", f"{p}-pt-f0.01", f"{p}-f0.01"),
         ("Pretrained 5% (3 pretrain seeds) vs scratch 100%", "patch_transformer-pt-f0.05 (3 pretrain seeds)", p),
         ("Linear probe (3 pretrain seeds) vs scratch, 100%", "patch_transformer-pt-frz (3 pretrain seeds)", p),
+        ("Pretrained on 3 stocks vs scratch, 100% (RQ5)", f"{p}-pt-pt3", p),
         ("Pretrained on 3 stocks vs 5 stocks, 100% (RQ5)", f"{p}-pt-pt3", f"{p}-pt"),
         ("Pretrained on 3 stocks vs 5 stocks, 5% (RQ5)", f"{p}-pt-f0.05-pt3", f"{p}-pt-f0.05"),
         ("Transformer vs DeepLOB", f"transformer-k{k}-AAPLAMZNGOOG", f"deeplob-k{k}-AAPLAMZNGOOG"),
