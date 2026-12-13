@@ -19,6 +19,7 @@ Usage:
 """
 
 import argparse
+import json
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -153,11 +154,13 @@ def main():
         "| Configuration | Seeds | Test F1 | ± std (seeds) | 95% CI |",
         "|---|---|---|---|---|",
     ]
-    boots = {}
+    boots, summary = {}, {"block": args.block, "B": args.B, "configs": {}, "comparisons": []}
     for cfg in sorted(runs, key=lambda c: -point(c)[0]):
         boots[cfg] = boot_f1(cfg, starts, args.block)
         m, sd = point(cfg)
         lo, hi = np.percentile(boots[cfg], [2.5, 97.5])
+        summary["configs"][cfg] = {"n": len(runs[cfg]), "f1": m, "std": None if np.isnan(sd) else sd,
+                                   "lo": float(lo), "hi": float(hi)}
         sd_txt = "–" if np.isnan(sd) else f"{sd:.3f}"
         lines.append(f"| {cfg} | {len(runs[cfg])} | {m:.3f} | {sd_txt} | [{lo:.3f}, {hi:.3f}] |")
 
@@ -171,16 +174,20 @@ def main():
             lines.append(f"| {label} | *(missing: {a if a not in runs else b})* |" + " |" * (len(blocks) + 1))
             continue
         delta = point(a)[0] - point(b)[0]
-        cis, p_le0 = [], None
+        cis, p_le0, ci_main = [], None, None
         for blk in blocks:
             st = starts if blk == args.block else extra_starts[blk]
             d = boot_f1(a, st, blk) - boot_f1(b, st, blk)
             lo, hi = np.percentile(d, [2.5, 97.5])
             cis.append(f"[{lo:+.3f}, {hi:+.3f}]")
             if p_le0 is None:
-                p_le0 = float((d <= 0).mean())
+                p_le0, ci_main = float((d <= 0).mean()), (float(lo), float(hi))
         lines.append(f"| {label} | {delta:+.3f} | " + " | ".join(cis) + f" | {'< 0.001' if p_le0 == 0 else f'{p_le0:.3f}'} |")
 
+        summary["comparisons"].append({"label": label, "a": a, "b": b, "delta": delta,
+                                       "lo": ci_main[0], "hi": ci_main[1], "p_le0": p_le0})
+
+    Path(args.out).with_suffix(".json").write_text(json.dumps(summary, indent=1))
     text = "\n".join(lines) + "\n"
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(text)

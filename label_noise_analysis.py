@@ -13,6 +13,7 @@ Usage: .venv/bin/python label_noise_analysis.py [--ks 5,20] [--out reports/label
 """
 
 import argparse
+import json
 import os
 
 import numpy as np
@@ -101,6 +102,9 @@ def main():
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w") as f:
         f.write(text)
+    to_py = lambda v: [to_py(x) for x in v] if isinstance(v, (list, tuple)) else (v if isinstance(v, (str, int)) else float(v))
+    with open(os.path.splitext(args.out)[0] + ".json", "w") as f:
+        json.dump([{k: to_py(v) for k, v in r.items()} for r in rows], f, indent=1)
     print(text)
 
 

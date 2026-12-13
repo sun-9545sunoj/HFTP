@@ -1,0 +1,18 @@
+\begin{tabular}{lrcc}
+\toprule
+Comparison (A $-$ B) & $\Delta$ F1 & 95\% CI & $P(\Delta \le 0)$ \\
+\midrule
+Pretrained vs scratch, 100% labels (pretrain seed 0) & +0.013 & [+0.008, +0.018] & $<$0.001 \\
+Pretrained (3 pretrain seeds) vs scratch, 100% & +0.015 & [+0.010, +0.019] & $<$0.001 \\
+Pretrained vs scratch, 25% labels & +0.010 & [+0.005, +0.015] & $<$0.001 \\
+Pretrained vs scratch, 5% labels & +0.007 & [+0.002, +0.012] & 0.004 \\
+Pretrained vs scratch, 1% labels & +0.006 & [+0.002, +0.010] & 0.003 \\
+Pretrained 5% (3 pretrain seeds) vs scratch 100% & -0.002 & [-0.009, +0.004] & 0.762 \\
+Linear probe (3 pretrain seeds) vs scratch, 100% & -0.014 & [-0.022, -0.007] & 1.000 \\
+Transformer vs DeepLOB & +0.016 & [+0.009, +0.023] & $<$0.001 \\
+Transformer vs TransLOB & +0.011 & [+0.005, +0.016] & $<$0.001 \\
+Patch Transformer (scratch) vs DeepLOB & +0.014 & [+0.007, +0.021] & $<$0.001 \\
+Pretrained (3 pretrain seeds) vs Transformer & +0.013 & [+0.008, +0.018] & $<$0.001 \\
+Last-token (3 seeds) vs mean pooling (1 seed), Transformer & +0.046 & [+0.036, +0.055] & $<$0.001 \\
+\bottomrule
+\end{tabular}

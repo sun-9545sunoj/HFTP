@@ -1,0 +1,13 @@
+\begin{tabular}{lrccccc}
+\toprule
+Model & Params & Test macro-F1 & 95\% CI & AAPL & AMZN & GOOG \\
+\midrule
+Majority class & -- & 0.166 & -- & 0.151 & 0.175 & 0.185 \\
+Logistic regression (last tick) & 183 & 0.411 & -- & 0.401 & 0.408 & 0.439 \\
+DeepLOB & 89K & 0.417 $\pm$ 0.003 & [0.410, 0.424] & 0.416 & 0.412 & 0.421 \\
+TransLOB & 205K & 0.422 $\pm$ 0.007 & [0.415, 0.431] & 0.419 & 0.412 & 0.441 \\
+Transformer & 111K & 0.433 $\pm$ 0.001 & [0.424, 0.441] & 0.421 & 0.430 & 0.466 \\
+Patch Transformer (scratch) & 121K & 0.431 $\pm$ 0.002 & [0.423, 0.440] & 0.424 & 0.421 & 0.463 \\
+Patch Transformer (pretrained)$^\dagger$ & 121K & 0.446 $\pm$ 0.002 & [0.438, 0.454] & 0.443 & 0.437 & 0.465 \\
+\bottomrule
+\end{tabular}

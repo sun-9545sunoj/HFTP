@@ -1,0 +1,12 @@
+\begin{tabular}{lcccccc}
+\toprule
+ & \multicolumn{2}{c}{L0: leak-free} & \multicolumn{2}{c}{L1: shuffled rows} & \multicolumn{2}{c}{L2: random window split} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Model & Val & Test & Val & Test & Val & Test \\
+\midrule
+DeepLOB & 0.420 & 0.417 & 0.440 & 0.427 & 0.566 & 0.411 \\
+Transformer (last token) & 0.444 & 0.433 & 0.438 & 0.424 & 0.511 & 0.413 \\
+Transformer (mean pooling) & 0.410 & 0.386 & 0.433 & 0.425 & 0.501 & 0.390 \\
+Patch Transformer & 0.439 & 0.431 & 0.424 & 0.422 & 0.513 & 0.426 \\
+\bottomrule
+\end{tabular}
